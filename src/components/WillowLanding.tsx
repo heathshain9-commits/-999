@@ -329,10 +329,10 @@ export const WillowLanding: React.FC<WillowLandingProps> = ({ onEnter }) => {
 
         <div className="space-y-4 relative">
           <h1 
-            className="text-6xl md:text-8xl font-black text-[#dbfa20] tracking-[1.4rem] md:tracking-[2.2rem] pl-[1.4rem] md:pl-[2.2rem] select-none text-shadow-sm"
+            className="text-4xl md:text-6xl font-black text-[#dbfa20] tracking-[0.5rem] md:tracking-[1rem] pl-[0.5rem] md:pl-[1rem] select-none text-shadow-sm"
             style={{ fontFamily: "'KaiTi', 'Noto Serif SC', 'ZCOOL XiaoWei', serif", textShadow: "0 0 40px rgba(219,250,32,0.2)" }}
           >
-            昆侖謠
+            昆仑谣之五音疗愈
           </h1>
           <p className="text-[#dbfa20]/70 text-xs tracking-[0.4em] font-serif pl-[0.4em] font-black uppercase">
             一弦清商泛云川 · 书写山水长卷

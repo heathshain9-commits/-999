@@ -34,8 +34,13 @@ export const TransitionCharacter: React.FC<{ onComplete?: () => void }> = ({ onC
     
     let rafId: number;
     const resize = () => {
-       canvas.width = window.innerWidth;
-       canvas.height = window.innerHeight;
+       if (canvas.parentElement) {
+         canvas.width = canvas.parentElement.clientWidth;
+         canvas.height = canvas.parentElement.clientHeight;
+       } else {
+         canvas.width = canvas.clientWidth || window.innerWidth;
+         canvas.height = canvas.clientHeight || window.innerHeight;
+       }
     }
     window.addEventListener('resize', resize);
     resize();
@@ -47,9 +52,10 @@ export const TransitionCharacter: React.FC<{ onComplete?: () => void }> = ({ onC
        
        if (charRef.current) {
           const rect = charRef.current.getBoundingClientRect();
-          // Find feet position explicitly avoiding weird shifts
-          const feetX = rect.left + rect.width / 2;
-          const feetY = rect.bottom - 40; 
+          const parentRect = canvas.parentElement?.getBoundingClientRect() || { left: 0, top: 0 };
+          // Find feet position explicitly avoiding weird shifts relative to the containerized canvas
+          const feetX = (rect.left + rect.width / 2) - parentRect.left;
+          const feetY = (rect.bottom - 40) - parentRect.top; 
           
           if (Math.random() < 0.35) {
              particles.push({
@@ -113,7 +119,7 @@ export const TransitionCharacter: React.FC<{ onComplete?: () => void }> = ({ onC
 
   return (
     <>
-      <canvas ref={canvasRef} className="fixed inset-0 w-full h-full pointer-events-none mix-blend-multiply z-[49]" />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none mix-blend-multiply z-[49]" />
       <motion.div 
         ref={charRef}
         initial={{ opacity: 0, x: -60, scale: 0.85 }}

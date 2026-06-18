@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
@@ -105,6 +106,124 @@ app.post("/api/poem", async (req, res) => {
       console.warn("[WARN] Gemini session paused or errored. Falling back to traditional Chinese database:", errorString);
     }
     res.json(getRandomFallback(selectedSong, selectedMood));
+  }
+});
+
+// REST API for checking traditional pentatonic music status
+app.get("/api/music-status", (_req, res) => {
+  const publicDir = path.join(process.cwd(), "public");
+  const tones = ["gong", "shang", "jue", "zhi", "yu"];
+  const status: Record<string, { exists: boolean; size: number }> = {};
+
+  for (const t of tones) {
+    const targetPath = path.join(publicDir, `${t}.mp3`);
+    if (fs.existsSync(targetPath)) {
+      const stats = fs.statSync(targetPath);
+      // Ensure file is not empty (size > 100 bytes is a safe check for valid audio payloads)
+      status[t] = { exists: stats.size > 100, size: stats.size };
+    } else {
+      status[t] = { exists: false, size: 0 };
+    }
+  }
+
+  res.json({ status, hasApiKey: !!process.env.GEMINI_API_KEY });
+});
+
+// REST API for generating individual or all traditional Chinese pentatonic therapy tracks using Google Lyria
+app.post("/api/generate-music", async (req, res) => {
+  const { tone } = req.body; // e.g. "gong", "shang", "jue", "zhi", "yu", or "all"
+  const hasApiKey = !!process.env.GEMINI_API_KEY;
+
+  const TONE_PROMPTS: Record<string, string> = {
+    gong: "A grand and stable traditional Chinese instrumental music in Gong mode (宫调式). Slow tempo (65 BPM), broad and resonant melody. Featuring deep ancient Xun (clay flute) and majestic Chime-bells (Bianzhong), driven by the low-frequency pulse of a massive traditional Chinese ceremonial drum. Guzheng provides a solid bass foundation. Majestic, grounded, meditative, sovereign earth energy, premium soundtrack texture. (一首宏大沉稳的中国传统宫调式器乐曲。速度缓慢（65 BPM），旋律宽广悠扬。核心配器为深沉的古埙（Xun）与宏大的编钟（Chime-bells），伴随着厚重的中国大鼓（Tanggu）做低频律动，古筝在低音区做扎实的和弦铺垫。整体音乐氛围如磐石般稳重，包容万物，充满大地的力量感。)",
+    shang: "An epic and clear traditional Chinese instrumental music in Shang mode (商调式). Moderately fast tempo (95 BPM), powerful and crisp rhythm. Leading with a high-pitched, sharp Chinese bamboo flute (Dizi) and intense, rapid Pipa plucking (扫弦). Accompanied by metallic gongs and sharp Paigu drums. Heroic, rigorous, cold metallic textures, vast battlefield cinematic atmosphere. (一首高亢铿锵的中国传统商调式史诗器乐曲。速度中快（95 BPM），节奏刚劲有力。核心配器为音色清脆高亢的中国竹笛（Dizi），配合琵琶（Pipa）密集的扫弦与斩钉截铁的金属锣、排鼓打击乐。旋律线条凌厉，带有金戈铁马、山河辽阔的肃杀与清冷感。)",
+    jue: "A vibrant and flowing traditional Chinese instrumental music in Jue mode (角调式). Medium tempo (80 BPM), with a soaring, upward-moving melodic line. Featuring the ethereal vertical bamboo flute (Xiao) interwoven with the organic, breathing tones of the Guqin. Light percussions like wooden fish and shakers simulate rustling leaves. Wind blowing through forests, rising energy, emotional release, natural vitality. (一首充满生机、流畅生发的中国传统角调式器乐曲。速度中速（80 BPM），旋律线呈向上蔓延的动态。核心配器为音色空灵的箫（Xiao）与古琴（Guqin）的中高音区走带，木鱼与细腻的沙锤勾勒出密集的细微节奏。音乐如风起九霄，万物复苏，充满条达舒畅的生命力。)",
+    zhi: "A passionate, fast-paced traditional Chinese instrumental music in Zhi mode (徵调式). High energy, fast tempo (110 BPM), strong rhythmic pulse. Dominated by rapid Pipa tremolo (轮指) and lively Zhongruan syncopations, accompanied by agile, flying bamboo flute melodies and crisp finger cymbals. Bright, joyful, flickering fire energy, bursting with dynamic heartbeat rhythm. (一首热烈欢快、节奏跃动的中国传统徵调式器乐曲。速度较快（110 BPM），颗粒感极强。核心配器为快速轮指的琵琶（Pipa）与中阮（Zhongruan），配合欢快的竹笛急奏与清脆的碰铃。旋律如同空山新雨后的溪流跳跃，又如火焰般澎湃，充满热烈奔放的爆发力。)",
+    yu: "A deep, meditative, and ethereal traditional Chinese instrumental music in Yu mode (羽调式). Very slow tempo (55 BPM) with long ambient decaying reverbs. Dominated by deep bass plucks and crystalline harmonics of the Guqin, layered with distant flowing Panflute and celestial crystal bowls. Serene, deep water ripples, gathering spirit, ultimate tranquility, all-encompassing voids. (一首幽深空灵、万象归一的中国传统羽调式冥想器乐曲。速度极慢（55 BPM），带有长延音与回音效果。核心配器为古琴（Guqin）的深沉低音与空灵泛音，配合远处的排箫（Panflute）与发光的水晶磬（Crystal Singing Bowls）。整体音乐如寒潭映月，深邃内敛，万象消融于虚无。)"
+  };
+
+  const tonesToGenerate = tone === "all" ? Object.keys(TONE_PROMPTS) : [tone];
+  const results: any[] = [];
+  const publicDir = path.join(process.cwd(), "public");
+
+  if (!fs.existsSync(publicDir)) {
+    fs.mkdirSync(publicDir, { recursive: true });
+  }
+
+  // Gracefully handle missing API key as a soft fallback to custom synthetic sounds
+  if (!hasApiKey) {
+    console.info("[Lyria Fallback] GEMINI_API_KEY is not defined. Moving to interactive traditional synthesis.");
+    for (const t of tonesToGenerate) {
+      results.push({
+        tone: t,
+        status: "fallback",
+        message: "Key not configured. Custom state set to utilize pristine interactive physical synthesizers."
+      });
+    }
+    return res.json({ results, allFallback: true });
+  }
+
+  try {
+    const ai = getAiClient();
+
+    for (const t of tonesToGenerate) {
+      if (!TONE_PROMPTS[t]) {
+        results.push({ tone: t, status: "error", message: `Unknown tone name: ${t}` });
+        continue;
+      }
+
+      try {
+        console.info(`[Lyria API] Launching stream generation for pentatonic tone: ${t}...`);
+        const responseStream = await ai.models.generateContentStream({
+          model: "lyria-3-clip-preview",
+          contents: TONE_PROMPTS[t],
+          config: {
+            responseModalities: ["AUDIO"],
+          }
+        });
+
+        let audioBase64 = "";
+        for await (const chunk of responseStream) {
+          const parts = chunk.candidates?.[0]?.content?.parts;
+          if (!parts) continue;
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              audioBase64 += part.inlineData.data;
+            }
+          }
+        }
+
+        if (!audioBase64) {
+          throw new Error("No audio payload returned from Google Lyria Stream.");
+        }
+
+        const buffer = Buffer.from(audioBase64, "base64");
+        const targetPath = path.join(publicDir, `${t}.mp3`);
+        fs.writeFileSync(targetPath, buffer);
+        console.info(`[Lyria API] Saved generated ${t}.mp3 successfully (${buffer.length} bytes).`);
+
+        results.push({ tone: t, status: "success", size: buffer.length });
+      } catch (err: any) {
+        console.error(`[Lyria API] Generation error for tone ${t}, reverting to local physical synthesizer override:`, err);
+        results.push({ 
+          tone: t, 
+          status: "fallback", 
+          message: `Model returned: ${err.message || "Beta access limit"}. Reverting to physical web-synth override.` 
+        });
+      }
+    }
+
+    const hasErrors = results.some(r => r.status === "error");
+    const allFallback = results.every(r => r.status === "fallback");
+    res.json({ results, hasErrors, allFallback });
+  } catch (error: any) {
+    console.warn("[Lyria API Init Fallback] Failed connecting client. Using beautiful synthesized instrument fallback:", error.message);
+    const mockResults = tonesToGenerate.map(t => ({
+      tone: t,
+      status: "fallback",
+      message: error.message || "Synthesized instrument model override active."
+    }));
+    res.json({ results: mockResults, allFallback: true });
   }
 });
 

@@ -28,6 +28,8 @@ export interface PresetSong {
   title: string;
   description: string;
   bpm: number;
+  audioUrl?: string;
+  youtubeUrl?: string;
   scale: string[]; // Pentatonic scale note frequencies or relative steps
   melody: number[]; // sequence of scale degree indices
   gongType: "c" | "g" | "d" | "f"; // Different pentatonic flavors
